@@ -43,10 +43,17 @@ $curlCmd = if (Get-Command curl.exe -ErrorAction SilentlyContinue) { 'curl.exe' 
 # itself (301) - a 200 there would mean the redirect had silently stopped.
 # Ids are stable across the domain change so history keeps lining up; a new id
 # simply has no history before it was added, which the aggregation skips.
+#
+# brooklinefire.org is behind Cloudflare, whose bot protection answers GitHub's
+# runners with a challenge page (a 403) instead of the redirect. `via` is where
+# to ask again when that happens, and only then: www.brooklinefpd.com is served
+# by the same place and isn't behind Cloudflare. Any other wrong answer from
+# Cloudflare still counts as a failure. If brooklinefpd.com ever moves behind
+# Cloudflare too, `via` stops working and all five checks need another way in.
 $checks = @(
     [pscustomobject]@{ id = 'site';     name = 'Public website';               url = 'https://www.brooklinefpd.com/';               expect = 200 }
     [pscustomobject]@{ id = 'apex';     name = 'brooklinefpd.com forwarding';  url = 'https://brooklinefpd.com/';                   expect = 301 }
-    [pscustomobject]@{ id = 'www';      name = 'Old address (brooklinefire.org) redirect'; url = 'https://brooklinefire.org/';      expect = 301 }
+    [pscustomobject]@{ id = 'www';      name = 'Old address (brooklinefire.org) redirect'; url = 'https://brooklinefire.org/';      expect = 301; via = 'www.brooklinefpd.com' }
     [pscustomobject]@{ id = 'assets';   name = 'Stylesheet';                   url = 'https://www.brooklinefpd.com/styles.css';     expect = 200 }
     [pscustomobject]@{ id = 'notfound'; name = 'Error handling';               url = 'https://www.brooklinefpd.com/does-not-exist'; expect = 404 }
 )
@@ -75,8 +82,14 @@ if (-not $SkipProbe) {
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $code = 0
         try {
-            $raw = & $curlCmd -s -o /dev/null -w '%{http_code}' --max-time 20 $c.url 2>$null
-            if ($raw) { $code = [int]("$raw".Trim()) }
+            $raw = & $curlCmd -s -o /dev/null -w '%{http_code} %header{cf-mitigated}' --max-time 20 $c.url 2>$null
+            $answer = "$raw".Trim() -split ' '
+            if ($c.via -and $answer.Count -gt 1 -and $answer[1] -eq 'challenge') {
+                Write-Host "$($c.id): challenged by Cloudflare, asking $($c.via)"
+                $raw = & $curlCmd -s -o /dev/null -w '%{http_code}' --max-time 20 --connect-to "::$($c.via):443" $c.url 2>$null
+                $answer = "$raw".Trim() -split ' '
+            }
+            if ($answer[0]) { $code = [int]$answer[0] }
         } catch {
             $code = 0
         }

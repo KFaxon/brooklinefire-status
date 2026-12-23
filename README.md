@@ -47,9 +47,13 @@ tool, and it must stay readable with scripting disabled.
 | Stylesheet | `https://www.brooklinefpd.com/styles.css` returns 200 |
 | Error handling | an unknown path returns 404, not 403 |
 
-The last one is deliberate: a misconfigured CloudFront distribution serves raw
-403s from S3 instead of the site's own 404 page, which is a real fault worth
-catching.
+The old address is behind Cloudflare, whose bot protection turns GitHub's
+runners away with a challenge page. When that happens, and only then, the check
+asks the web server directly for the same redirect.
+
+The error handling check is deliberate: a misconfigured CloudFront distribution
+serves raw 403s from S3 instead of the site's own 404 page, which is a real
+fault worth catching.
 
 ## Running it locally
 
@@ -62,7 +66,8 @@ the page from existing history without hitting the network.
 
 ## Custom domain
 
-`CNAME` pins the domain. DNS lives in the district's Route 53 zone:
+`CNAME` pins the domain. DNS is in Cloudflare (Route 53 until December
+12, 2026), and this record is not proxied:
 
 ```
 status.brooklinefire.org   CNAME   kfaxon.github.io
